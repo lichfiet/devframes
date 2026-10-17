@@ -58,8 +58,19 @@ export const DEFAULTS = Object.freeze({
    * and picked in the settings modal (gear). CSS points, portrait; `rotate` swaps
    * them. A viewport can also carry its own `presets: [...]`, which wins. Only
    * viewports that have presets get the picker. Identical sizes are listed once.
+   * Phone viewports (name "phone", or `cutout` set) fall back to `presets.phone`.
+   * A phone preset's `cutout` ("island" | "hole" | "none") is its default
+   * screen cutout until the user picks one for that viewport.
    */
   presets: {
+    phone: [
+      { id: "iphone-16-pro", label: "iPhone 16 Pro", width: 402, height: 874, cutout: "island" },
+      { id: "iphone-16-pro-max", label: "iPhone 16 Pro Max", width: 440, height: 956, cutout: "island" },
+      { id: "iphone-16e", label: "iPhone 16e", width: 390, height: 844, cutout: "island" },
+      { id: "iphone-se", label: "iPhone SE", width: 375, height: 667, cutout: "none" },
+      { id: "pixel-9", label: "Pixel 9", width: 412, height: 923, cutout: "hole" },
+      { id: "galaxy-s24", label: "Galaxy S24", width: 384, height: 832, cutout: "hole" },
+    ],
     tablet: [
       { id: "ipad-mini", label: "iPad mini", width: 744, height: 1133 },
       { id: "ipad-10", label: 'iPad 10th gen / iPad Air 11"', width: 820, height: 1180 },
@@ -248,6 +259,21 @@ export async function loadConfig(root = findRepoRoot()) {
     link: cfg.worktree.link ?? (existsSync(join(root, "package.json")) ? [{ ...NODE_MODULES_LINK }] : []),
   };
   return cfg;
+}
+
+/** A phone viewport: named "phone", or flagged with `cutout` (true or a default cutout id). */
+export const isPhone = (vp) => vp.name === "phone" || !!vp.cutout;
+
+/**
+ * Viewports as the UI sees them: each gets its own `presets`, else
+ * `cfg.presets[name]`, else (phones) `cfg.presets.phone`; phones get `phone: true`.
+ */
+export function resolveViewports(cfg) {
+  return cfg.viewports.map((v) => {
+    const phone = isPhone(v);
+    const presets = v.presets ?? cfg.presets?.[v.name] ?? (phone ? cfg.presets?.phone : null) ?? [];
+    return { ...v, presets, ...(phone ? { phone: true } : {}) };
+  });
 }
 
 /** Profile name in force for a session: its saved choice, else the default (if it exists). */

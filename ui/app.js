@@ -53,6 +53,8 @@ function applySizes() {
       f.iframe.width = d.w;
       f.iframe.height = d.h;
       f.label.textContent = frameLabel(f.vp);
+      paintScreen(f);
+      postSafeArea(f);
     }
   }
   layout();
@@ -63,7 +65,9 @@ function toggleRotate(name) {
   save("devframes.rotated", [...rotated]);
   applySizes();
 }
+let lastPresetVp = null; // what `p` cycles: the viewport whose size you last changed
 function setPreset(name, id) {
+  lastPresetVp = name;
   chosen[name] = id;
   save("devframes.preset", chosen);
   applySizes();
@@ -73,8 +77,61 @@ function cyclePreset(vp, dir) {
   const i = list.indexOf(presetOf(vp));
   setPreset(vp.name, list[(i + dir + list.length) % list.length].id);
 }
-/** First visible viewport that has presets (what the `p` key cycles). */
-const presetVp = () => state.config.viewports.find((v) => v.presets?.length && state.visible.has(v.name));
+
+/* ── Phone screen cutouts + simulated safe areas ─────────────── */
+// Phones (server sets `phone: true`) get a cutout overlay and rounded screen
+// corners, and are told their fake safe-area insets by postMessage, since an
+// iframe can't fake env(safe-area-inset-*). The message shape is a contract
+// with the apps: { source: "devframes", type: "safe-area", top, bottom, left, right }.
+const CUTOUTS = {
+  island: { label: "Dynamic Island", short: "island", radius: 55, portrait: { top: 59, bottom: 34, left: 0, right: 0 }, landscape: { top: 0, bottom: 21, left: 59, right: 59 } },
+  hole: { label: "Hole punch", short: "punch", radius: 40, portrait: { top: 32, bottom: 24, left: 0, right: 0 }, landscape: { top: 0, bottom: 24, left: 32, right: 0 } },
+  none: { label: "None", short: "none", radius: null, portrait: { top: 0, bottom: 0, left: 0, right: 0 }, landscape: { top: 0, bottom: 0, left: 0, right: 0 } },
+};
+const cutoutChoice = load("devframes.cutout", {}); // viewport name -> cutout id (explicit picks only)
+const isPhone = (vp) => !!vp.phone || vp.name === "phone";
+/** The cutout in force: the user's pick, else the preset's, else the viewport's configured one, else the island. */
+function cutoutOf(vp) {
+  if (!isPhone(vp)) return "none";
+  const ok = (c) => (c in CUTOUTS ? c : null);
+  return ok(cutoutChoice[vp.name]) ?? ok(presetOf(vp)?.cutout) ?? ok(vp.cutout) ?? "island";
+}
+function setCutout(name, id) {
+  cutoutChoice[name] = id;
+  save("devframes.cutout", cutoutChoice);
+  applySizes();
+}
+function cycleCutout(vp) {
+  const ids = Object.keys(CUTOUTS);
+  setCutout(vp.name, ids[(ids.indexOf(cutoutOf(vp)) + 1) % ids.length]);
+}
+function postSafeArea(f) {
+  if (!isPhone(f.vp)) return;
+  const c = CUTOUTS[cutoutOf(f.vp)];
+  const insets = rotated.has(f.vp.name) ? c.landscape : c.portrait;
+  try {
+    f.iframe.contentWindow?.postMessage({ source: "devframes", type: "safe-area", ...insets }, "*");
+  } catch {}
+}
+/** Size the overlay to the iframe and draw the cutout (scaling happens in layout). */
+function paintScreen(f) {
+  if (!f.screen) return;
+  const d = dims(f.vp), c = cutoutOf(f.vp);
+  f.screen.style.width = `${d.w}px`;
+  f.screen.style.height = `${d.h}px`;
+  f.screen.className = `screen ${c}${rotated.has(f.vp.name) ? " landscape" : ""}`;
+  if (f.cutBtn) {
+    f.cutBtn.textContent = CUTOUTS[c].short;
+    f.cutBtn.title = `Screen cutout: ${CUTOUTS[c].label} (click to change)`;
+  }
+}
+
+/** What the `p` key cycles: the last viewport you resized, else the first visible one with presets. */
+const presetVp = () => {
+  const ok = (v) => v?.presets?.length && state.visible.has(v.name);
+  const last = state.config.viewports.find((v) => v.name === lastPresetVp);
+  return ok(last) ? last : state.config.viewports.find(ok);
+};
 
 /* ── Settings modal ──────────────────────────────────────────── */
 let settingsReturn = null;
@@ -99,6 +156,16 @@ function renderSettings() {
         input.dataset.k = `${v.name}:${p.id}`;
         kids.push(el("label", {}, input, p.label, el("span", { className: "muted" }, `${p.width}×${p.height}`)));
       }
+    }
+    if (isPhone(v)) {
+      kids.push(el("h3", {}, `${v.name} cutout`));
+      const cur = cutoutOf(v);
+      kids.push(el("div", { className: "seg", role: "group", ariaLabel: `${v.name} screen cutout` },
+        ...Object.entries(CUTOUTS).map(([id, c]) => {
+          const b = el("button", { type: "button", className: id === cur ? "on" : "", ariaPressed: String(id === cur), onclick: () => setCutout(v.name, id) }, c.label);
+          b.dataset.k = `${v.name}:cutout:${id}`;
+          return b;
+        })));
     }
     if (v.rotatable) {
       kids.push(el("h3", {}, `${v.name} orientation`));
@@ -387,7 +454,9 @@ function ensurePair(s) {
       const d = dims(vp);
       iframe.width = d.w;
       iframe.height = d.h;
-      const box = el("div", { className: `frame-box ${vp.name}` }, iframe);
+      const phone = isPhone(vp);
+      const screen = phone ? el("div", { className: "screen", ariaHidden: "true" }, el("div", { className: "cutout" })) : null;
+      const box = el("div", { className: `frame-box ${vp.name}${phone ? " phone" : ""}` }, iframe, screen);
       const label = el("span", {}, frameLabel(vp));
       const cyc = vp.presets?.length > 1
         ? el("button", { className: "rotate-btn", title: "Next device size (p)", ariaLabel: `Next ${vp.name} size`, onclick: () => cyclePreset(vp, 1) }, "⇄")
@@ -395,14 +464,20 @@ function ensurePair(s) {
       const rotate = vp.rotatable
         ? el("button", { className: "rotate-btn", title: "Rotate", "aria-label": `Rotate ${vp.name}`, onclick: () => toggleRotate(vp.name) }, "↻")
         : null;
-      const wrap = el("div", { className: "frame" }, el("div", { className: "frame-label" }, label, cyc, rotate), box);
+      const cutBtn = phone
+        ? el("button", { className: "rotate-btn", ariaLabel: `Change ${vp.name} screen cutout`, onclick: () => cycleCutout(vp) })
+        : null;
+      const wrap = el("div", { className: "frame" }, el("div", { className: "frame-label" }, label, cyc, cutBtn, rotate), box);
       wrap.dataset.vp = vp.name;
       // keep config order
       const after = [...p.el.children].find(
         (c) => state.config.viewports.findIndex((v) => v.name === c.dataset.vp) > state.config.viewports.indexOf(vp),
       );
       p.el.insertBefore(wrap, after ?? null);
-      p.frames.set(vp.name, { wrap, box, iframe, vp, label });
+      const f = { wrap, box, iframe, vp, label, screen, cutBtn };
+      p.frames.set(vp.name, f);
+      paintScreen(f);
+      iframe.addEventListener("load", () => postSafeArea(f));
     } else if (!want && have) {
       have.wrap.remove();
       p.frames.delete(vp.name);
@@ -440,7 +515,7 @@ function layout() {
   const H = stage.clientHeight - 32 - 20; // padding + label
   const vps = state.config.viewports.filter((v) => state.visible.has(v.name));
   if (!vps.length) return;
-  const border = (vp) => (vp.name === "phone" ? 16 : 2);
+  const border = (vp) => (isPhone(vp) ? 16 : 2);
   const totalW = vps.reduce((a, v) => a + dims(v).w + border(v), 0) + 24 * (vps.length - 1);
   const maxH = Math.max(...vps.map((v) => dims(v).h + border(v)));
   const scale = Math.min(1, W / totalW, H / maxH);
@@ -450,6 +525,11 @@ function layout() {
       f.box.style.width = `${d.w * scale + border(f.vp)}px`;
       f.box.style.height = `${d.h * scale + border(f.vp)}px`;
       f.iframe.style.transform = `scale(${scale})`;
+      if (f.screen) {
+        f.screen.style.transform = `scale(${scale})`;
+        const r = CUTOUTS[cutoutOf(f.vp)].radius;
+        f.box.style.borderRadius = r ? `${r * scale + 8}px` : "";
+      }
     }
   }
 }

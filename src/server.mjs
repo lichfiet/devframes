@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, extname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { loadConfig, fillTemplate, activeProfile, profileEnv } from "./config.mjs";
+import { loadConfig, fillTemplate, activeProfile, profileEnv, resolveViewports } from "./config.mjs";
 import { listWorktrees, worktreeDetail, worktreeChanges, fetchBase } from "./worktrees.mjs";
 import { SessionManager } from "./manager.mjs";
 import { allocatePort, httpUp, tcpUp } from "./ports.mjs";
@@ -167,7 +167,7 @@ export async function createDevframes({ root, config, uiPort, log = console.log 
   const routes = {
     "GET /api/config": () => ({
       root: cfg.root,
-      viewports: cfg.viewports.map((v) => ({ ...v, presets: v.presets ?? cfg.presets?.[v.name] ?? [] })),
+      viewports: resolveViewports(cfg),
       routes: cfg.routes,
       startPath: cfg.startPath,
       links: cfg.links,

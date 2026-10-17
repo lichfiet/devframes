@@ -32,9 +32,18 @@ tabs that forget where you were. devframes turns that into one sidebar and one v
   keeps each session's route, scroll position and open dialogs. `[` and `]` cycle.
 - **Real device sizes.** Toggle phone, desktop and tablet (rotatable) in any
   combination, at least one always on.
-- **iPad presets and settings.** The tablet frame cycles through iPad mini, iPad, Air and Pro
-  sizes (`p` / Shift+P, or the ⇄ button on the frame label); the gear (or `,`) opens a quick
-  settings modal. Sizes come from the `presets` config key; choices persist in localStorage.
+- **Device presets and settings.** The tablet frame cycles through iPad mini, iPad, Air and Pro
+  sizes, and the phone through iPhone 16 Pro / Pro Max / 16e / SE, Pixel 9 and Galaxy S24
+  (`p` / Shift+P cycles the frame you last resized, or the ⇄ button on the frame label); the
+  gear (or `,`) opens a quick settings modal. Sizes come from the `presets` config key; choices
+  persist in localStorage.
+- **Phone cutouts and safe areas.** Phone frames draw a Dynamic Island (default), hole punch or
+  nothing over the page, with rounded screen corners; pick it in settings or with the button on
+  the frame label. A preset brings its own cutout until you choose one. Since an iframe can't fake
+  `env(safe-area-inset-*)`, devframes posts the simulated insets to the page on every load and
+  whenever the cutout, size or rotation changes:
+  `{ source: "devframes", type: "safe-area", top, bottom, left, right }` (CSS px; island
+  portrait is 59/34/0/0). Listen for it and set your own CSS variables.
 - **Search and quick nav.** A toolbar box filters your `routes` or takes any path
   (Enter navigates); routes show as buttons, or a dropdown when there are many.
 - **Combine branches.** Tick unmerged branches and preview them merged together on
@@ -118,9 +127,11 @@ export default {
   baseRef: "origin/main",                         // Changes + Combine base; default: the remote's HEAD
   combine: { worktreeDir: ".devframes/combined", branch: "devframes/combined" },
   viewports: [
-    { name: "phone", width: 390, height: 844 },
+    { name: "phone", width: 390, height: 844 },     // "phone" (or cutout: true) = phone frame,
+                                                    // built-in phone presets unless it has `presets`
     { name: "desktop", width: 1440, height: 900 },
     { name: "tablet", width: 820, height: 1180, rotatable: true },
+    // { name: "android", width: 412, height: 923, cutout: "hole" }, // default cutout: island | hole | none
   ],
   routes: ["/", "/settings"],                     // quick-route buttons
   startPath: "/",

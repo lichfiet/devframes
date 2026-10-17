@@ -137,3 +137,24 @@ test("profiles: saved choice wins, then defaultProfile, env merges over base", a
   assert.deepEqual(profileEnv(cfg, "live"), { A: "1", B: "live", C: "3" });
   assert.deepEqual(profileEnv(cfg, null), { A: "1", B: "base" });
 });
+
+test("resolveViewports: phones fall back to the built-in phone presets", async () => {
+  const { resolveViewports } = await import("../src/config.mjs");
+  const cfg = mergeConfig(DEFAULTS, {
+    presets: { tablet: [{ id: "t", label: "T", width: 1, height: 2 }] },
+    viewports: [
+      { name: "phone", width: 390, height: 844 },
+      { name: "android", width: 412, height: 923, cutout: "hole" },
+      { name: "desktop", width: 1440, height: 900 },
+      { name: "own", width: 1, height: 1, cutout: true, presets: [] },
+    ],
+  });
+  const [phone, android, desktop, own] = resolveViewports(cfg);
+  assert.equal(phone.phone, true);
+  assert.equal(phone.presets.find((p) => p.width === 390).cutout, "island");
+  assert.equal(android.presets, DEFAULTS.presets.phone);
+  assert.equal(desktop.phone, undefined);
+  assert.deepEqual(desktop.presets, []);
+  assert.deepEqual(own.presets, []);
+  assert.equal(own.phone, true);
+});

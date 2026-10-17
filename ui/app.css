@@ -127,6 +127,13 @@ kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-si
 .frame-box { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--frame-bg); }
 .frame-box.phone { border: 8px solid #0b0b0b; border-radius: 34px; }
 .frame-box iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; background: var(--frame-bg); }
+/* Phone cutout overlay: same size as the iframe, scaled with it, never takes clicks. */
+.frame-box .screen { position: absolute; top: 0; left: 0; transform-origin: 0 0; pointer-events: none; }
+.screen .cutout { position: absolute; background: #000; display: none; }
+.screen.island .cutout { display: block; width: 126px; height: 37px; border-radius: 19px; top: 11px; left: 50%; translate: -50% 0; }
+.screen.hole .cutout { display: block; width: 12px; height: 12px; border-radius: 50%; top: 12px; left: 50%; translate: -50% 0; }
+.screen.island.landscape .cutout { width: 37px; height: 126px; top: 50%; left: 11px; translate: 0 -50%; }
+.screen.hole.landscape .cutout { top: 50%; left: 12px; translate: 0 -50%; }
 .starting-card { color: var(--muted); padding: 40px; }
 
 /* Changes panel (ui/changes.js): overlays the right edge of the stage. */
