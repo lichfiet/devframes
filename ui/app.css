@@ -176,3 +176,56 @@ kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-si
 .modal-body .seg { margin-top: 2px; }
 .modal-body .hint { margin-top: 14px; font-size: 11px; color: var(--muted); }
 .icon-btn:focus-visible, .btn:focus-visible, .rotate-btn:focus-visible, .seg button:focus-visible, .modal input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Services (ui/services.js): backing processes + the broker, under the sessions. */
+.services { border-top: 1px solid var(--line); padding: 6px; max-height: 38%; overflow: auto; }
+.services[hidden] { display: none; }
+.services ul { list-style: none; margin: 0; padding: 0; }
+.services-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 4px; font-size: 12px; }
+.small-btn { padding: 2px 8px; font-size: 11px; }
+.small-btn:disabled { opacity: .55; cursor: default; }
+.row.svc { padding: 5px 8px; }
+.row.svc .row-title { font-weight: 500; }
+.row-actions a.icon-btn { font-size: 13px; }
+.dot.ext { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--ok); }
+.collapsed .services-head { display: none; }
+.collapsed .services { padding: 0; }
+.collapsed .row.svc { padding: 6px 0; }
+
+/* Side panel for a service's log / the broker; sits where Changes does. */
+.side-panel { z-index: 6; }
+.side-panel.wide { width: min(620px, 95%); }
+.svc-head .facts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 4px 0 10px; font-size: 12px; }
+.svc-head dt { color: var(--muted); }
+.svc-head dd { margin: 0; word-break: break-all; }
+h3.sub { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.log { margin: 0; max-height: 60vh; overflow: auto; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
+
+/* Broker panel (ui/broker.js) */
+.broker .tabs { margin: 2px 0 4px; }
+.q-list, .bind-list, .msg-list, .feed { list-style: none; margin: 0; padding: 0; }
+.q { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font: 12px ui-monospace, monospace; }
+.q:hover { background: var(--hover); }
+.q.static { cursor: default; }
+.q.open { background: var(--active); }
+.q-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-depth { min-width: 2.2em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.q-depth.some { color: var(--text); font-weight: 700; }
+.q-delta { font-size: 11px; font-weight: 700; }
+.q-delta.up { color: var(--warn); } .q-delta.down { color: var(--ok); }
+.bind-list li { font: 12px/1.7 ui-monospace, monospace; word-break: break-all; }
+.bind-list .ex { color: var(--accent); }
+.msg-list li { border-bottom: 1px solid var(--line); padding: 4px 0; }
+.msg-list summary, .feed summary { cursor: pointer; font-size: 12px; }
+pre.json { margin: 4px 0 6px; max-height: 40vh; overflow: auto; padding: 6px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
+.live-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.live-bar label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.feed { font: 11px/1.5 ui-monospace, monospace; }
+.ev { display: grid; grid-template-columns: max-content max-content 1fr; gap: 0 8px; padding: 3px 4px; border-bottom: 1px solid var(--line); align-items: baseline; }
+.ev .ev-time { color: var(--muted); }
+.ev .ev-cmd { font-weight: 700; }
+.ev.move .ev-cmd { color: var(--accent); }
+.ev .ev-args { word-break: break-all; }
+.ev details { min-width: 0; }
+.ev .ev-addr { grid-column: 3; font-size: 10px; }
+.empty-feed { padding: 10px 2px; }

@@ -55,6 +55,12 @@ tabs that forget where you were. devframes turns that into one sidebar and one v
 - **Self-healing setup.** Shares `node_modules` (or anything else) from the main
   checkout via symlinks, and offers a one-click reinstall when a worktree's lockfile
   drifts.
+- **Services.** Your API, worker and broker in the sidebar: what's up, on which port,
+  which process and directory it runs from, start/stop/restart in dependency order,
+  and its log. Already running elsewhere? It's adopted, not fought over.
+- **Broker panel.** For a Redis broker: queue depths (and what's waiting in them),
+  kombu exchange → queue routing, pub/sub channels, and a live feed of published
+  messages or every command.
 - **Zero dependencies.** A small Node CLI plus a plain HTML/JS UI.
 
 ## Quick start
@@ -175,6 +181,64 @@ The chosen profile's `env` is merged over the base `env` (placeholders work).
 Clicking a profile restarts that session's dev server with it; the choice is
 saved per session in the devframes state and survives restarts.
 
+A profile can also list the services it needs (next section):
+`live: { env: { … }, needs: ["api"] }` starts `api`, and whatever `api` depends
+on, before the session's dev server.
+
+## Services
+
+The processes your previews talk to: an API, a worker, a broker. List them and
+the sidebar gets a **Services** section with a status dot, port, owning process
+and directory, a start/stop button, and **Start all**. Click one for its details
+and a live log.
+
+```js
+services: [
+  { id: "redis", name: "Redis", port: 6379, readyCheck: "tcp",
+    command: "docker start -a my-redis" },
+  { id: "api", name: "API", cwd: "{mainRoot}/../api", port: 8000, readyPath: "/health",
+    dependsOn: ["redis"], env: { BROKER_URL: "redis://localhost:6379/0" },
+    command: "uvicorn app.main:app --reload --port {port}" },
+  { id: "worker", cwd: "{mainRoot}/../api", dependsOn: ["redis", "api"],
+    match: "app.worker", readyLog: "Connected to redis",
+    command: "python -m app.worker" },
+],
+```
+
+| Key | Meaning |
+| --- | --- |
+| `id`, `name` | Identity and label. |
+| `command`, `cwd`, `env` | How to run it. `cwd` is relative to the repo root; `{root}` `{mainRoot}` `{port}` work in all three. |
+| `port` | Where it listens. Leave it out for workers. |
+| `readyCheck` | `"http"` (`readyPath` answers below 500; the default with a port), `"tcp"`, `"log"` (the log matches `readyLog`, a regex; the default with `readyLog`) or `"none"`. |
+| `dependsOn` | Started first. Cycles and unknown ids are config errors. |
+| `match` | For a service with no port: a command-line substring that finds an already-running copy. |
+| `url` | What ↗ opens (default `http://localhost:<port>`). |
+
+A service that's already up when devframes looks (its port answers, or `match`
+finds it) is **adopted**: shown as running with its process and directory, and
+never stopped by devframes. Services devframes started stop when it exits. Logs
+go to `$TMPDIR/devframes/<repo>/service-<id>.log`.
+
+## Broker
+
+```js
+broker: { type: "redis", url: "redis://localhost:6379/0" },
+```
+
+adds a **Broker** row under Services. Its panel has three tabs:
+
+- **Queues:** every list and stream key with its depth, flashing `+n`/`-n` as it
+  changes. Click one to peek at the next 20 messages (oldest first), with kombu's
+  envelope unwrapped to the JSON body. Also kombu's exchange → queue **routing**
+  table and its unacked count, when present.
+- **Pub/Sub:** channels with subscriber counts.
+- **Live:** *Messages* streams everything published on any channel (`PSUBSCRIBE *`);
+  *Commands* streams every command any client sends (`MONITOR`), so you can watch a
+  producer `LPUSH` and a consumer `BRPOP`. Consumer polling is hidden by default,
+  and so is the panel's own polling. MONITOR costs Redis some throughput: it's for
+  dev brokers.
+
 ## How it works
 
 - **Discovery:** `git worktree list --porcelain`. The UI polls `/api/sessions`.
@@ -187,7 +251,7 @@ saved per session in the devframes state and survives restarts.
 It's also usable as a library:
 
 ```js
-import { createDevframes, listWorktrees, SessionManager } from "devframes";
+import { createDevframes, listWorktrees, SessionManager, ServiceManager, Broker } from "devframes";
 ```
 
 ## Development

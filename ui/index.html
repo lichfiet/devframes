@@ -19,6 +19,13 @@
         </div>
       </header>
       <ul class="sessions" id="sessions" aria-label="Sessions"></ul>
+      <section class="services" id="services" hidden aria-label="Services">
+        <div class="services-head">
+          <strong>Services</strong>
+          <button class="btn small-btn" id="svcStartAll" title="Start every service that isn't running, dependencies first">▶ Start all</button>
+        </div>
+        <ul id="serviceList"></ul>
+      </section>
       <section class="combine" id="combine">
         <div class="combine-head"><strong>Combine</strong><span class="muted"> unmerged branches</span></div>
         <ul id="combineList"></ul>
@@ -68,6 +75,13 @@
           <button class="icon-btn" id="changesClose" title="Close" aria-label="Close changes">✕</button>
         </header>
         <div id="changesBody" class="changes-body"></div>
+      </aside>
+      <aside class="changes side-panel" id="svcPanel" hidden aria-label="Service">
+        <header class="changes-head">
+          <strong id="svcTitle">Service</strong>
+          <button class="icon-btn" id="svcClose" title="Close (Esc)" aria-label="Close panel">✕</button>
+        </header>
+        <div id="svcBody" class="changes-body"></div>
       </aside>
       <div class="stage" id="stage">
         <div class="empty" id="empty">Pick a session on the left, or press <kbd>[</kbd> / <kbd>]</kbd>.</div>

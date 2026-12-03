@@ -8,14 +8,16 @@
  */
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { dirname, join, extname } from "node:path";
+import { dirname, join, extname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { loadConfig, fillTemplate, activeProfile, profileEnv, resolveViewports } from "./config.mjs";
 import { listWorktrees, worktreeDetail, worktreeChanges, fetchBase } from "./worktrees.mjs";
 import { SessionManager } from "./manager.mjs";
 import { allocatePort, httpUp, tcpUp } from "./ports.mjs";
-import { launchServer, groupRss } from "./process.mjs";
+import { launchServer, groupRss, tailLines } from "./process.mjs";
+import { ServiceManager, normalizeServices } from "./services.mjs";
+import { Broker } from "./broker.mjs";
 import { prepareWorktree, runFix } from "./setup.mjs";
 import { readState, updateState, clearState } from "./state.mjs";
 import { combineCandidates, buildCombined, combinedPath } from "./combine.mjs";
@@ -31,6 +33,34 @@ export async function createDevframes({ root, config, uiPort, log = console.log 
   const fixing = new Map(); // id -> label
   let worktrees = [];
 
+  const serviceDefs = normalizeServices(cfg.services);
+  const serviceLog = (id) => join(logDir, `service-${id}.log`);
+  const services = new ServiceManager({
+    services: serviceDefs,
+    launch: (svc) => {
+      const vars = { port: svc.port ?? "", root: cfg.root, mainRoot: cfg.root, name: svc.id };
+      const cwd = svc.cwd ? resolve(cfg.root, fillTemplate(svc.cwd, vars)) : cfg.root;
+      const env = Object.fromEntries(Object.entries(svc.env).map(([k, v]) => [k, fillTemplate(String(v), vars)]));
+      const command = fillTemplate(svc.command ?? "", vars);
+      if (!command) throw new Error(`service ${svc.id} has no command`);
+      log(`▶ service ${svc.id}${svc.port ? ` :${svc.port}` : ""}  ${command}`);
+      return launchServer({
+        command,
+        cwd,
+        env,
+        port: svc.port,
+        logFile: serviceLog(svc.id),
+        readyPath: svc.readyPath,
+        readyCheck: svc.readyCheck,
+        readyLog: svc.readyLog,
+        readyTimeoutMs: svc.readyTimeoutMs,
+      });
+    },
+  });
+  services.on("change", (id, why) => why && why !== "starting" && log(`· service ${id}: ${why}`));
+  const broker = cfg.broker?.type === "redis" || (cfg.broker && !cfg.broker.type) ? new Broker({ url: cfg.broker.url }) : null;
+  const streams = new Set(); // open broker live feeds, closed on exit
+
   async function refreshWorktrees() {
     worktrees = await listWorktrees(cfg.root);
     return worktrees;
@@ -43,6 +73,12 @@ export async function createDevframes({ root, config, uiPort, log = console.log 
     launch: async (id) => {
       const wt = byId(id) ?? (await refreshWorktrees(), byId(id));
       if (!wt) throw new Error(`unknown session ${id}`);
+      // The profile's backing services come up first (adopted if already running).
+      for (const need of cfg.profiles?.[profileOf(id)]?.needs ?? []) {
+        await services.start(need).catch((err) => {
+          throw new Error(`profile needs ${need}: ${err.message}`);
+        });
+      }
       // The main checkout may already be served by something else (a dev
       // server the user started). Adopt it rather than fighting for the port.
       if (wt.isMain && cfg.mainPort && (await (cfg.readyCheck === "tcp" ? tcpUp(cfg.mainPort) : httpUp(cfg.mainPort, cfg.readyPath)))) {
@@ -174,7 +210,28 @@ export async function createDevframes({ root, config, uiPort, log = console.log 
       maxRunning: cfg.maxRunning,
       idleTimeoutMs: cfg.idleTimeoutMs,
       profiles: Object.keys(cfg.profiles ?? {}),
+      profileNeeds: Object.fromEntries(Object.entries(cfg.profiles ?? {}).map(([k, p]) => [k, p.needs ?? []])),
+      services: serviceDefs.map((s) => ({ id: s.id, name: s.name })),
+      broker: broker ? { type: "redis", url: broker.url } : null,
     }),
+    "GET /api/services": async () => ({ services: await services.list() }),
+    "POST /api/service/start": async (q) => (await services.start(q.get("id")), { ok: true }),
+    "POST /api/service/stop": (q) => ({ ok: services.stop(q.get("id")) }),
+    "POST /api/service/restart": async (q) => (await services.restart(q.get("id")), { ok: true }),
+    "POST /api/services/startAll": async () => ({ errors: await services.startAll() }),
+    "POST /api/services/stopAll": () => (services.stopAll(), { ok: true }),
+    "GET /api/service/log": (q) => {
+      services.def(q.get("id"));
+      return { lines: tailLines(serviceLog(q.get("id")), Math.min(2000, Number(q.get("lines") ?? 300))) };
+    },
+    "GET /api/broker": async () => {
+      if (!broker) throw new Error("no broker configured");
+      return broker.snapshot();
+    },
+    "GET /api/broker/peek": async (q) => {
+      if (!broker) throw new Error("no broker configured");
+      return broker.peek(q.get("key"), Math.min(200, Number(q.get("n") ?? 20)));
+    },
     "GET /api/sessions": async () => ({ sessions: await sessions(), maxRunning: manager.maxRunning }),
     "GET /api/changes": async (q) => {
       const wt = byId(q.get("id"));
@@ -207,8 +264,31 @@ export async function createDevframes({ root, config, uiPort, log = console.log 
     "POST /api/fix": async (q) => (await fix(q.get("id"), q.get("badge")), { ok: true }),
   };
 
+  /** Server-sent events: the broker's live feed (?mode=pubsub|monitor). */
+  async function brokerStream(req, res, q) {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+    const send = (ev) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
+    let stop = () => {};
+    const done = () => {
+      streams.delete(done);
+      stop();
+      res.end();
+    };
+    streams.add(done);
+    req.on("close", done);
+    try {
+      stop = await broker.stream(q.get("mode") === "monitor" ? "monitor" : "pubsub", send);
+      if (!streams.has(done)) stop(); // client left while we were connecting
+      else send({ kind: "open" });
+    } catch (err) {
+      send({ kind: "error", error: err.message });
+      done();
+    }
+  }
+
   const http = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
+    if (req.method === "GET" && url.pathname === "/api/broker/stream" && broker) return brokerStream(req, res, url.searchParams);
     const handler = routes[`${req.method} ${url.pathname}`];
     if (handler) {
       try {
@@ -238,6 +318,9 @@ export async function createDevframes({ root, config, uiPort, log = console.log 
     closed = true;
     clearInterval(reaper);
     manager.stopAll("devframes exit");
+    services.stopAll("devframes exit");
+    for (const done of [...streams]) done();
+    broker?.close();
     clearState(cfg.root);
     await new Promise((r) => http.close(() => r()));
   }
@@ -245,6 +328,7 @@ export async function createDevframes({ root, config, uiPort, log = console.log 
   return {
     config: cfg,
     manager,
+    services,
     sessions,
     close,
     listen: () =>

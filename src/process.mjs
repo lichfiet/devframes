@@ -4,16 +4,29 @@
  * path answers.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, openSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, fstatSync } from "node:fs";
 import { join } from "node:path";
 import { httpUp, tcpUp } from "./ports.mjs";
 
 /**
+ * readyCheck: "http" (readyPath answers below 500), "tcp" (port accepts),
+ * "log" (the log gains a line matching `readyLog`, a regex string), or
+ * "none" (still alive after a second).
  * @returns {Promise<{ port, pid, stop, onExit, log }>}
  */
-export async function launchServer({ command, cwd, env, port, logFile, readyPath = "/", readyCheck = "http", readyTimeoutMs = 120_000 }) {
+export async function launchServer({ command, cwd, env, port, logFile, readyPath = "/", readyCheck = "http", readyLog = null, readyTimeoutMs = 120_000 }) {
   mkdirSync(join(logFile, ".."), { recursive: true });
   const out = openSync(logFile, "a");
+  const logStart = fstatSync(out).size;
+  const startedAt = Date.now();
+  const logRe = readyLog ? new RegExp(readyLog, "m") : null; // ^ and $ match per line
+  const isReady = async () => {
+    if (readyCheck === "tcp") return tcpUp(port);
+    if (readyCheck === "log") return logRe ? logRe.test(readFrom(logFile, logStart)) : false;
+    if (readyCheck === "none") return Date.now() - startedAt > 1_000;
+    return httpUp(port, readyPath);
+  };
+  const target = readyCheck === "log" ? `log /${readyLog}/` : readyCheck === "none" ? "process" : `:${port}${readyCheck === "tcp" ? "" : readyPath}`;
   const child = spawn(command, {
     cwd,
     shell: true,
@@ -31,15 +44,40 @@ export async function launchServer({ command, cwd, env, port, logFile, readyPath
 
   const until = Date.now() + readyTimeoutMs;
   while (true) {
-    if (exited) throw new Error(`dev server exited during startup (see ${logFile})`);
-    if (await (readyCheck === "tcp" ? tcpUp(port) : httpUp(port, readyPath))) break;
+    if (exited) throw new Error(`exited during startup (see ${logFile})`);
+    if (await isReady()) break;
     if (Date.now() > until) {
       stop();
-      throw new Error(`timed out after ${Math.round(readyTimeoutMs / 1000)}s waiting for :${port}${readyCheck === "tcp" ? "" : readyPath}`);
+      throw new Error(`timed out after ${Math.round(readyTimeoutMs / 1000)}s waiting for ${target}`);
     }
     await new Promise((r) => setTimeout(r, 500));
   }
   return { port, pid: child.pid, stop, onExit: (fn) => exitHandlers.push(fn), log: logFile };
+}
+
+/** The log's text written since byte `from` (capped at the last 256 KB). */
+export function readFrom(file, from = 0, cap = 256 * 1024) {
+  let fd;
+  try {
+    fd = openSync(file, "r");
+    const size = fstatSync(fd).size;
+    const start = Math.max(from, size - cap);
+    if (size <= start) return "";
+    const buf = Buffer.alloc(size - start);
+    readSync(fd, buf, 0, buf.length, start);
+    return buf.toString("utf8");
+  } catch {
+    return "";
+  } finally {
+    if (fd != null) closeSync(fd);
+  }
+}
+
+/** Last `n` lines of a log file. */
+export function tailLines(file, n = 200) {
+  const lines = readFrom(file).split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return lines.slice(-n);
 }
 
 export function killGroup(pid, signal = "SIGTERM") {

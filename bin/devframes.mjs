@@ -89,4 +89,7 @@ const shutdown = async (code) => {
 };
 process.on("SIGINT", () => shutdown(130));
 process.on("SIGTERM", () => shutdown(143));
-process.on("exit", () => df.manager.stopAll("exit"));
+process.on("exit", () => {
+  df.manager.stopAll("exit");
+  df.services.stopAll("exit");
+});

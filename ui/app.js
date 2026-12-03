@@ -6,6 +6,7 @@
 // have no frames at all.
 
 import { initChanges, openChanges, changesFollow } from "./changes.js";
+import { initServices, closePanel } from "./services.js";
 
 const $ = (id) => document.getElementById(id);
 const api = async (method, path) => {
@@ -282,7 +283,7 @@ function renderSidebar() {
                   {
                     className: "dirty",
                     title: "Show what changed",
-                    onclick: (e) => (e.stopPropagation(), activate(s.id), openChanges(s.id)),
+                    onclick: (e) => (e.stopPropagation(), activate(s.id), closePanel(), openChanges(s.id)),
                   },
                   ` · ${s.dirty} changed`,
                 )
@@ -324,6 +325,7 @@ function renderSidebar() {
                   {
                     className: `badge${name === s.profile ? " on" : ""}`,
                     "aria-pressed": String(name === s.profile),
+                    title: state.config.profileNeeds?.[name]?.length ? `${name}: starts ${state.config.profileNeeds[name].join(", ")} first if needed` : name,
                     onclick: (e) => (e.stopPropagation(), name !== s.profile && setProfile(s.id, name)),
                   },
                   name,
@@ -723,6 +725,7 @@ async function boot() {
   if (h.s && state.sessions.some((s) => s.id === h.s)) activate(h.s);
 
   initChanges(() => state.active);
+  initServices(state.config);
   $("pathForm").onsubmit = (e) => {
     e.preventDefault();
     const hi = menu.items[menu.hi];

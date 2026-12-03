@@ -39,7 +39,8 @@ export const DEFAULTS = Object.freeze({
    * Named env sets a session can be switched between from the UI, e.g.
    * `{ fixtures: { env: { API: "off" } }, live: { env: { API: "local" } } }`.
    * The chosen profile's env is merged over `env`; switching restarts that
-   * session. `defaultProfile` is used until a session picks one.
+   * session. `defaultProfile` is used until a session picks one. A profile's
+   * `needs: ["api"]` starts those services (see `services`) before the session.
    */
   profiles: {},
   defaultProfile: null,
@@ -112,6 +113,19 @@ export const DEFAULTS = Object.freeze({
   maxRunning: 4,
   /** Static links shown in the sidebar (servers devframes doesn't manage). */
   links: [],
+  /**
+   * Backing services (API, worker, broker) shown in the sidebar's Services
+   * section, each with start/stop, its log, and who owns its port. Started in
+   * `dependsOn` order; one already running is adopted, never stopped. See
+   * src/services.mjs for every key. `cwd` and `env` take {root} {mainRoot} {port}.
+   */
+  services: [],
+  /**
+   * Message broker to inspect in the Broker panel: queue depths and contents,
+   * kombu bindings, pub/sub channels, and a live message/command feed.
+   * `{ type: "redis", url: "redis://localhost:6379/0" }` (Redis only for now).
+   */
+  broker: null,
 });
 
 /** Deep-ish merge: plain objects merge one level, everything else replaces. */
