@@ -195,6 +195,9 @@ kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-si
 /* Side panel for a service's log / the broker; sits where Changes does. */
 .side-panel { z-index: 6; }
 .side-panel.wide { width: min(620px, 95%); }
+.side-panel.wide:has(.docs-frame) { width: min(900px, 95%); }
+.svc-tabs { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 8px; }
+.docs-frame { display: block; width: 100%; height: calc(100vh - 260px); min-height: 360px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .svc-head .facts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 4px 0 10px; font-size: 12px; }
 .svc-head dt { color: var(--muted); }
 .svc-head dd { margin: 0; word-break: break-all; }

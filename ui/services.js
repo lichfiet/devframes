@@ -23,7 +23,7 @@ const st = {
   broker: null, // last snapshot (for the sidebar row)
   pending: new Map(), // id -> "starting" | "stopping"
   errors: new Map(),
-  panel: null, // { kind: "service", id } | { kind: "broker" }
+  panel: null, // { kind: "service", id, tab: "log"|"docs" } | { kind: "broker" }
   timer: null,
 };
 
@@ -56,6 +56,7 @@ function serviceMeta(s) {
   if (s.external) bits.push("adopted");
   if (s.container) bits.push(`docker ${s.container}`);
   else if (s.comm || s.pid) bits.push([s.comm, s.pid].filter(Boolean).join(" "));
+  if (s.docs) bits.push("API docs");
   if (s.portBusy) bits.push(`port held by ${s.portBusy.comm ?? "?"} ${s.portBusy.pid ?? ""}`.trim());
   return bits.join(" · ");
 }
@@ -163,17 +164,17 @@ function openPanel(p) {
   $("svcPanel").hidden = false;
   $("svcPanel").style.top = `${document.querySelector(".toolbar")?.offsetHeight ?? 48}px`;
   $("svcBody").replaceChildren();
-  $("svcPanel").classList.toggle("wide", p.kind === "broker");
+  $("svcPanel").classList.toggle("wide", p.kind === "broker" || p.tab === "docs");
   render();
   if (p.kind === "service") {
     renderServicePanel();
-    loadLog(true);
+    if (p.tab !== "docs") loadLog(true);
   } else {
     $("svcTitle").textContent = "Broker";
     renderBroker($("svcBody"), st.broker, { refresh });
   }
   clearInterval(st.timer);
-  st.timer = setInterval(() => st.panel?.kind === "service" && loadLog(false), 2000);
+  st.timer = setInterval(() => st.panel?.kind === "service" && st.panel.tab !== "docs" && loadLog(false), 2000);
 }
 
 export function closePanel() {
@@ -216,7 +217,44 @@ function renderServicePanel() {
         ),
   );
   if (head) head.replaceWith(next);
-  else $("svcBody").append(next, el("h3", { className: "sub" }, "Log"), el("pre", { className: "log", id: "svcLog" }, "…"));
+  else $("svcBody").append(next);
+
+  // Log, or the API docs when the service serves an OpenAPI spec.
+  if (st.panel.tab === "docs" && !s.docs) return setTab("log");
+  const tabs = s.docs
+    ? el(
+        "div",
+        { className: "svc-tabs" },
+        el(
+          "div",
+          { className: "seg tabs", role: "tablist" },
+          el("button", { className: st.panel.tab !== "docs" ? "on" : "", onclick: () => setTab("log") }, "Log"),
+          el("button", { className: st.panel.tab === "docs" ? "on" : "", title: `${s.docs.title ?? s.name} ${s.docs.version ?? ""}`.trim(), onclick: () => setTab("docs") }, `API docs · ${s.docs.paths}`),
+        ),
+        st.panel.tab === "docs" ? el("a", { className: "muted small", href: docsUrl(s), target: "_blank", rel: "noreferrer" }, "Open in a tab ↗") : null,
+      )
+    : el("h3", { className: "sub" }, "Log");
+  const oldTabs = $("svcBody").querySelector(".svc-tabs, h3.sub");
+  if (oldTabs) oldTabs.replaceWith(tabs);
+  else $("svcBody").append(tabs);
+
+  const want = st.panel.tab === "docs" ? "svcDocs" : "svcLog";
+  if (!$(want)) {
+    $("svcBody").querySelector("#svcLog, #svcDocs")?.remove();
+    $("svcBody").append(
+      want === "svcDocs" ? el("iframe", { id: "svcDocs", className: "docs-frame", src: docsUrl(s), title: `${s.name} API docs` }) : el("pre", { className: "log", id: "svcLog" }, "…"),
+    );
+  }
+}
+
+const docsUrl = (s) => `apidocs.html?id=${encodeURIComponent(s.id)}&spec=${encodeURIComponent(s.docs.path)}`;
+
+function setTab(tab) {
+  if (st.panel?.kind !== "service") return;
+  st.panel.tab = tab;
+  $("svcPanel").classList.toggle("wide", tab === "docs");
+  renderServicePanel();
+  if (tab === "log") loadLog(true);
 }
 
 async function loadLog(jump) {

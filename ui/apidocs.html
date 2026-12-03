@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>API docs · devframes</title>
+<!-- Swagger UI from the CDN FastAPI's own /docs uses; needs a network connection. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css">
+<style>
+  body { margin: 0; background: #fff; }
+  .swagger-ui .topbar { display: none; }
+  .swagger-ui .information-container .info { margin: 16px 0; }
+  #msg { font: 13px system-ui, sans-serif; color: #555; padding: 16px; }
+</style>
+</head>
+<body>
+<div id="msg">Loading…</div>
+<div id="ui"></div>
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script>
+  // ?id=<service>&spec=<openapi path>. Everything goes through devframes'
+  // /svc/<id>/ proxy, so "Try it out" is same-origin and frame headers don't apply.
+  const q = new URLSearchParams(location.search);
+  const id = q.get("id");
+  const base = `/svc/${encodeURIComponent(id)}`;
+  const msg = document.getElementById("msg");
+  (async () => {
+    try {
+      if (!window.SwaggerUIBundle) throw new Error("couldn't load Swagger UI from cdn.jsdelivr.net (offline?)");
+      const res = await fetch(base + (q.get("spec") || "/openapi.json"));
+      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+      const spec = await res.json();
+      // Route requests through the proxy. Keep a server's path prefix if it has one.
+      const prefix = (spec.servers?.[0]?.url ?? "").replace(/^https?:\/\/[^/]+/, "").replace(/\/$/, "");
+      spec.servers = [{ url: base + prefix, description: `${id} via devframes` }];
+      document.title = `${spec.info?.title ?? id} · API docs`;
+      msg.remove();
+      SwaggerUIBundle({
+        spec,
+        dom_id: "#ui",
+        deepLinking: true,
+        persistAuthorization: true,
+        displayRequestDuration: true,
+        filter: true,
+        tryItOutEnabled: false,
+      });
+    } catch (err) {
+      msg.textContent = `No API docs for ${id}: ${err.message}`;
+    }
+  })();
+</script>
+</body>
+</html>

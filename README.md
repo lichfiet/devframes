@@ -57,7 +57,8 @@ tabs that forget where you were. devframes turns that into one sidebar and one v
   drifts.
 - **Services.** Your API, worker and broker in the sidebar: what's up, on which port,
   which process and directory it runs from, start/stop/restart in dependency order,
-  and its log. Already running elsewhere? It's adopted, not fought over.
+  and its log. Already running elsewhere? It's adopted, not fought over. Serves an
+  OpenAPI spec? Its API docs (Swagger UI, with working "Try it out") open in the panel.
 - **Broker panel.** For a Redis broker: queue depths (and what's waiting in them),
   kombu exchange → queue routing, pub/sub channels, and a live feed of published
   messages or every command.
@@ -214,11 +215,18 @@ services: [
 | `dependsOn` | Started first. Cycles and unknown ids are config errors. |
 | `match` | For a service with no port: a command-line substring that finds an already-running copy. |
 | `url` | What ↗ opens (default `http://localhost:<port>`). |
+| `openapi` | Path of its OpenAPI spec (default `/openapi.json`, FastAPI's); `false` turns the docs tab off. |
 
 A service that's already up when devframes looks (its port answers, or `match`
 finds it) is **adopted**: shown as running with its process and directory, and
 never stopped by devframes. Services devframes started stop when it exits. Logs
 go to `$TMPDIR/devframes/<repo>/service-<id>.log`.
+
+**API docs.** When a running http service answers its `openapi` path with a spec,
+its panel gets an **API docs** tab: Swagger UI rendered by devframes (from the
+jsDelivr CDN, like FastAPI's own `/docs`). The spec and "Try it out" requests go
+through `/svc/<id>/…`, a proxy to the service's port that drops `X-Frame-Options`
+and `Content-Security-Policy`, so APIs that refuse to be framed still show up.
 
 ## Broker
 

@@ -6,7 +6,7 @@
  *   await df.listen();        // http://localhost:<uiPort>
  *   await df.close();         // stops every managed dev server
  */
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { readFileSync } from "node:fs";
 import { dirname, join, extname, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -286,8 +286,39 @@ export async function createDevframes({ root, config, uiPort, log = console.log 
     }
   }
 
+  /**
+   * /svc/<id>/<path> → http://localhost:<port>/<path>. Same-origin access to a
+   * service for the API-docs tab: the spec, and "Try it out" requests. Drops
+   * frame-blocking headers (core sends X-Frame-Options: DENY). Only reaches
+   * configured service ports, and devframes listens on 127.0.0.1 only.
+   */
+  function proxyService(req, res, url) {
+    const m = url.pathname.match(/^\/svc\/([^/]+)(\/.*)?$/);
+    const d = m && serviceDefs.find((x) => x.id === decodeURIComponent(m[1]));
+    if (!d?.port) return res.writeHead(404, { "content-type": "text/plain" }).end("unknown service");
+    const headers = { ...req.headers, host: `localhost:${d.port}` };
+    delete headers.origin;
+    delete headers.referer;
+    const up = httpRequest(
+      { host: "localhost", port: d.port, method: req.method, path: (m[2] ?? "/") + url.search, headers },
+      (r) => {
+        const h = { ...r.headers };
+        delete h["x-frame-options"];
+        delete h["content-security-policy"];
+        res.writeHead(r.statusCode, h);
+        r.pipe(res);
+      },
+    );
+    up.on("error", (err) => {
+      if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
+      res.end(`${d.name} isn't answering on :${d.port} (${err.code ?? err.message})`);
+    });
+    req.pipe(up);
+  }
+
   const http = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
+    if (url.pathname.startsWith("/svc/")) return proxyService(req, res, url);
     if (req.method === "GET" && url.pathname === "/api/broker/stream" && broker) return brokerStream(req, res, url.searchParams);
     const handler = routes[`${req.method} ${url.pathname}`];
     if (handler) {

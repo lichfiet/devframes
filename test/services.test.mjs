@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ServiceManager, normalizeServices } from "../src/services.mjs";
+import { createServer } from "node:http";
+import { ServiceManager, normalizeServices, probeOpenapi } from "../src/services.mjs";
 
-function fake(defs, { up = new Set(), failing = new Set() } = {}) {
+function fake(defs, { up = new Set(), failing = new Set(), probeDocs = async () => null } = {}) {
   const launched = [];
   const stopped = [];
   const exits = new Map();
@@ -10,6 +11,7 @@ function fake(defs, { up = new Set(), failing = new Set() } = {}) {
     services: normalizeServices(defs),
     isUp: async (s) => up.has(s.id),
     findExternal: () => null,
+    probeDocs,
     launch: async (s) => {
       if (failing.has(s.id)) throw new Error("boom");
       launched.push(s.id);
@@ -80,4 +82,39 @@ test("startAll collects failures instead of stopping at the first", async () => 
   const errors = await m.startAll();
   assert.deepEqual(Object.keys(errors), ["b"]);
   assert.deepEqual(launched, ["a", "c"]);
+});
+
+function serve(handler) {
+  return new Promise((resolve) => {
+    const srv = createServer(handler).listen(0, "127.0.0.1", () => resolve(srv));
+  });
+}
+
+test("probeOpenapi reads a spec, and is null for non-specs and errors", async () => {
+  const srv = await serve((req, res) => {
+    if (req.url === "/openapi.json") return res.end(JSON.stringify({ openapi: "3.1.0", info: { title: "API", version: "1" }, paths: { "/a": {}, "/b": {} } }));
+    if (req.url === "/notspec.json") return res.end(JSON.stringify({ hello: 1 }));
+    res.writeHead(404).end();
+  });
+  const port = srv.address().port;
+  const [svc] = normalizeServices([{ id: "api", port }]);
+  assert.deepEqual(await probeOpenapi(svc), { path: "/openapi.json", title: "API", version: "1", paths: 2 });
+  assert.equal(await probeOpenapi({ ...svc, openapi: "/notspec.json" }), null);
+  assert.equal(await probeOpenapi({ ...svc, openapi: "/missing" }), null);
+  assert.equal(await probeOpenapi({ ...svc, openapi: false }), null);
+  assert.equal(await probeOpenapi({ ...svc, readyCheck: "tcp" }), null, "tcp services aren't probed");
+  srv.close();
+});
+
+test("docs are probed only while running and cached", async () => {
+  let probes = 0;
+  const { m } = fake([{ id: "api", port: 8000 }], { probeDocs: async () => (probes++, { path: "/openapi.json", paths: 3 }) });
+  assert.equal(await m.docs(m.def("api"), false), null);
+  assert.equal(probes, 0);
+  assert.equal((await m.docs(m.def("api"), true)).paths, 3);
+  await m.docs(m.def("api"), true);
+  assert.equal(probes, 1, "second call hits the cache");
+  await m.docs(m.def("api"), false);
+  await m.docs(m.def("api"), true);
+  assert.equal(probes, 2, "stopping clears the cache");
 });

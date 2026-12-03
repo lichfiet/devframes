@@ -8,7 +8,11 @@
  *     port: 8000, readyCheck: "http", readyPath: "/health", env: {}, dependsOn: ["redis"],
  *     match: "app.run_local",   // no port? find a running copy by command line
  *     readyLog: "Connected to", // readyCheck "log": regex the log must match
- *     url: "http://localhost:8000/docs" }
+ *     url: "http://localhost:8000/docs",
+ *     openapi: "/openapi.json" }   // where its OpenAPI spec lives (the default); false: none
+ *
+ * An http service whose spec answers gets an "API docs" tab in the UI, served
+ * through devframes' /svc/<id>/ proxy so frame-blocking headers don't apply.
  *
  * A service that's already up when devframes looks (someone else started it)
  * is adopted: shown as running and "external", never stopped by devframes.
@@ -33,6 +37,7 @@ export function normalizeServices(list = []) {
       env: {},
       dependsOn: [],
       readyPath: "/",
+      openapi: "/openapi.json",
       readyTimeoutMs: 60_000,
       ...s,
       readyCheck,
@@ -54,6 +59,28 @@ export function normalizeServices(list = []) {
 export async function serviceUp(svc) {
   if (!svc.port) return false;
   return svc.readyCheck === "http" ? httpUp(svc.port, svc.readyPath) : tcpUp(svc.port);
+}
+
+/**
+ * The service's OpenAPI spec summary, or null when it doesn't serve one.
+ * `{ path, title, version, paths }`
+ */
+export async function probeOpenapi(svc, timeoutMs = 5_000) {
+  if (!svc.port || !svc.openapi || svc.readyCheck !== "http") return null;
+  try {
+    const res = await fetch(`http://localhost:${svc.port}${svc.openapi}`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    const spec = await res.json();
+    if (!spec?.openapi && !spec?.swagger) return null;
+    return {
+      path: svc.openapi,
+      title: spec.info?.title ?? null,
+      version: spec.info?.version ?? null,
+      paths: Object.keys(spec.paths ?? {}).length,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -145,13 +172,16 @@ export class ServiceManager extends EventEmitter {
    * @param {(svc) => Promise<boolean>} [o.isUp]   adoption probe
    * @param {(svc) => object|null} [o.findExternal] for port-less services
    */
-  constructor({ services, launch, isUp = serviceUp, findExternal = (s) => (s.match ? findProcess(s.match) : null), now = Date.now }) {
+  constructor({ services, launch, isUp = serviceUp, findExternal = (s) => (s.match ? findProcess(s.match) : null), now = Date.now, probeDocs = probeOpenapi }) {
     super();
     this.defs = new Map(services.map((s) => [s.id, s]));
     this.launch = launch;
     this.isUp = isUp;
     this.findExternal = findExternal;
     this.now = now;
+    this.probeDocs = probeDocs;
+    /** id -> { at, docs } so the 2.5s status poll doesn't refetch the spec every time */
+    this.docsCache = new Map();
     /** id -> { status: "starting"|"running"|"error", handle, error, startedAt, starting } (managed only) */
     this.state = new Map();
   }
@@ -256,6 +286,19 @@ export class ServiceManager extends EventEmitter {
     for (const id of [...this.state.keys()]) this.stop(id, reason);
   }
 
+  /** OpenAPI summary for a running service, or null. Found: cached 30s; not found: 5s (a cold spec can be slow). */
+  async docs(d, running) {
+    if (!running) {
+      this.docsCache.delete(d.id);
+      return null;
+    }
+    const hit = this.docsCache.get(d.id);
+    if (hit && this.now() - hit.at < (hit.docs ? 30_000 : 5_000)) return hit.docs;
+    const docs = await this.probeDocs(d);
+    this.docsCache.set(d.id, { at: this.now(), docs });
+    return docs;
+  }
+
   /** Status of every service for the UI. */
   async list() {
     const ports = await listeners();
@@ -295,6 +338,7 @@ export class ServiceManager extends EventEmitter {
           startedAt: managed ? s.startedAt : null,
           error: status === "error" ? s?.error ?? null : null,
           log: s?.handle?.log ?? null,
+          docs: await this.docs(d, status === "running"),
         };
       }),
     );
